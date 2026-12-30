@@ -6,7 +6,7 @@ import math
 import re
 from abc import abstractmethod
 from dataclasses import asdict, dataclass
-from typing import TYPE_CHECKING, Annotated, Any, Callable, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Callable, ClassVar, Literal
 
 import pydantic
 from pydantic_core import PydanticUndefined
@@ -337,6 +337,10 @@ class BuiltInScorer(Judge):
     required_columns: set[str] = set()
     inference_params: dict[str, Any] | None = None
     extra_headers: dict[str, str] | None = None
+
+    # Whether scoring calls a model. A missing ``model`` does not tell: judges such as
+    # ``Safety()`` have none and fall back to a default model, so a scorer has to opt out.
+    _requires_model: ClassVar[bool] = True
 
     @property
     @abstractmethod
@@ -3573,6 +3577,8 @@ class PIIDetection(BuiltInScorer):
         result = mlflow.genai.evaluate(data=data, scorers=[PIIDetection()])
     """
 
+    _requires_model: ClassVar[bool] = False
+
     name: str = "pii_detection"
     pii_types: list[PIIType] | None = None
     required_columns: set[str] = {"outputs"}
@@ -3682,6 +3688,8 @@ class ResponseLength(BuiltInScorer):
         )
     """
 
+    _requires_model: ClassVar[bool] = False
+
     name: str = "response_length"
     min_length: int | None = None
     max_length: int | None = None
@@ -3783,6 +3791,12 @@ def _get_builtin_scorer_class(name: object) -> type[BuiltInScorer] | None:
         return None
     cls = globals().get(name)
     return cls if cls in _get_all_concrete_builtin_scorers() else None
+
+
+def is_model_free_builtin_scorer(serialized_data: dict[str, Any]) -> bool:
+    """Whether ``serialized_data`` is a built-in scorer that scores without calling a model."""
+    scorer_class = _get_builtin_scorer_class(serialized_data.get("builtin_scorer_class"))
+    return scorer_class is not None and not scorer_class._requires_model
 
 
 def _get_all_concrete_builtin_scorers() -> list[type[BuiltInScorer]]:

@@ -32,6 +32,7 @@ from mlflow.entities.trace_info import TraceInfo
 from mlflow.entities.trace_state import TraceState
 from mlflow.exceptions import MlflowException
 from mlflow.genai import scorer as scorer_decorator
+from mlflow.genai.scorers import PIIDetection, RegexMatch, ResponseLength, Safety, Scorer
 from mlflow.protos.databricks_pb2 import TEMPORARILY_UNAVAILABLE
 from mlflow.store.db.db_types import MSSQL, MYSQL
 from mlflow.store.db.utils import _get_managed_session_maker
@@ -805,6 +806,48 @@ def test_upsert_online_scoring_config_rejects_non_gateway_model(store: SqlAlchem
             experiment_id=experiment_id,
             scorer_name="scorer",
             sample_rate=0.1,
+        )
+
+
+@pytest.mark.parametrize(
+    "scorer",
+    [ResponseLength(max_length=100), PIIDetection(pii_types=["email"])],
+    ids=["response_length", "pii_detection"],
+)
+def test_online_scoring_accepts_builtin_scorers_that_call_no_model(
+    store: SqlAlchemyStore, scorer: Scorer
+):
+    experiment_id = store.create_experiment(f"test_online_model_free_{scorer.name}")
+    store.register_scorer(experiment_id, scorer.name, json.dumps(scorer.model_dump()))
+
+    store.upsert_online_scoring_config(
+        experiment_id=experiment_id, scorer_name=scorer.name, sample_rate=0.5
+    )
+
+    active_scorers = [
+        s
+        for s in store.get_active_online_scorers()
+        if s.online_config.experiment_id == experiment_id
+    ]
+    assert [s.name for s in active_scorers] == [scorer.name]
+    restored = Scorer.model_validate_json(active_scorers[0].serialized_scorer)
+    assert restored.model_dump() == scorer.model_dump()
+
+
+@pytest.mark.parametrize(
+    "scorer",
+    [Safety(), RegexMatch(pattern="refund")],
+    ids=["judge_without_model", "regex_match"],
+)
+def test_upsert_online_scoring_config_rejects_builtin_scorers_without_gateway_model(
+    store: SqlAlchemyStore, scorer: Scorer
+):
+    experiment_id = store.create_experiment(f"test_online_no_gateway_{scorer.name}")
+    store.register_scorer(experiment_id, scorer.name, json.dumps(scorer.model_dump()))
+
+    with pytest.raises(MlflowException, match="does not use a gateway model"):
+        store.upsert_online_scoring_config(
+            experiment_id=experiment_id, scorer_name=scorer.name, sample_rate=0.5
         )
 
 

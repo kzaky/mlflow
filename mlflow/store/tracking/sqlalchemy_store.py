@@ -76,6 +76,7 @@ from mlflow.genai.scorers.base import (
     _is_decorator_scorer,
     _serialized_scorer_is_custom_code,
 )
+from mlflow.genai.scorers.builtin_scorers import is_model_free_builtin_scorer
 from mlflow.genai.scorers.online.entities import (
     CompletedSession,
     OnlineScorer,
@@ -3769,7 +3770,7 @@ class SqlAlchemyStore(
     def _validate_online_judge(scorer_name: str, serialized_scorer: str) -> None:
         serialized_data = json.loads(serialized_scorer)
         model = extract_model_from_serialized_scorer(serialized_data)
-        if not is_gateway_model(model):
+        if not is_gateway_model(model) and not is_model_free_builtin_scorer(serialized_data):
             raise MlflowException(
                 f"Scorer '{scorer_name}' does not use a gateway model. "
                 "Automatic evaluation is only supported for scorers that use "
@@ -3995,13 +3996,14 @@ class SqlAlchemyStore(
                 .all()
             )
 
-            # Filter to only include scorers whose max version uses a gateway model, or that are
-            # custom scorers when online scoring runs them in job containers
+            # Filter to only include scorers whose max version uses a gateway model, that are
+            # built-in scorers that call no model, or that are custom scorers when online
+            # scoring runs them in job containers
             gateway_results = []
             for config, scorer, version in results:
                 serialized_data = json.loads(version.serialized_scorer)
                 model = extract_model_from_serialized_scorer(serialized_data)
-                if is_gateway_model(model):
+                if is_gateway_model(model) or is_model_free_builtin_scorer(serialized_data):
                     gateway_results.append((config, scorer, version))
                 elif _serialized_scorer_is_custom_code(serialized_data):
                     # The latest version can be registered, or the server's settings changed,

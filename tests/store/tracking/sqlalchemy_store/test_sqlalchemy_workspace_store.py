@@ -53,6 +53,7 @@ from mlflow.environment_variables import (
 )
 from mlflow.exceptions import MlflowException
 from mlflow.genai import scorer as scorer_decorator
+from mlflow.genai.scorers import ResponseLength
 from mlflow.store.db.trace_rollups import run_sql_trace_rollups
 from mlflow.store.tracing.sqlalchemy_store import SqlAlchemyTraceStore
 from mlflow.store.tracking.dbmodels.models import (
@@ -3132,6 +3133,27 @@ def test_upsert_online_scoring_config_custom_scorer_workspace_scoped(
     with WorkspaceContext("team-custom-a"):
         active_scorers = workspace_tracking_store.get_active_online_scorers()
         assert [s.name for s in active_scorers] == ["output_length"]
+        assert active_scorers[0].online_config.experiment_id == exp_a
+
+
+def test_online_scoring_model_free_builtin_scorer_workspace_scoped(workspace_tracking_store):
+    scorer = ResponseLength(max_length=100)
+
+    with WorkspaceContext("team-model-free-a"):
+        exp_a = workspace_tracking_store.create_experiment("exp-model-free-a")
+        workspace_tracking_store.register_scorer(
+            exp_a, scorer.name, json.dumps(scorer.model_dump())
+        )
+        workspace_tracking_store.upsert_online_scoring_config(
+            experiment_id=exp_a, scorer_name=scorer.name, sample_rate=0.5
+        )
+
+    with WorkspaceContext("team-model-free-b"):
+        assert workspace_tracking_store.get_active_online_scorers() == []
+
+    with WorkspaceContext("team-model-free-a"):
+        active_scorers = workspace_tracking_store.get_active_online_scorers()
+        assert [s.name for s in active_scorers] == [scorer.name]
         assert active_scorers[0].online_config.experiment_id == exp_a
 
 
