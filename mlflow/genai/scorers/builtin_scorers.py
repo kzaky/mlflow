@@ -3304,7 +3304,9 @@ class Summarization(BuiltInScorer):
 PIIType = Literal["email", "phone", "ssn", "credit_card", "ip_address", "in_aadhaar", "in_pan"]
 
 _PII_PATTERNS: dict[str, str] = {
-    "email": r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}",
+    # The lookbehind starts a match only at the start of a local part. Without it, a long run
+    # of local-part characters with no "@" is rescanned from every offset, in quadratic time.
+    "email": r"(?<![a-zA-Z0-9._%+-])[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}",
     "phone": r"(?:(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}|\+[1-9]\d{1,14})",
     "ssn": r"\b\d{3}-\d{2}-\d{4}\b",
     "credit_card": (

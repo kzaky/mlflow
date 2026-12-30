@@ -1,5 +1,6 @@
 import json
 import sys
+import time
 from functools import partial
 from typing import Literal
 from unittest import mock
@@ -2928,6 +2929,31 @@ def test_pii_detection_clean_output():
     feedback = scorer(outputs="This response contains no personal information.")
     assert feedback.value == CategoricalRating.YES
     assert "No PII detected" in feedback.rationale
+
+
+@pytest.mark.parametrize(
+    ("outputs", "expected"),
+    [
+        ("mail jane.doe+tag@example.co.uk today", "no"),
+        ("jane@example.com", "no"),
+        ("<jane@example.com>", "no"),
+        ("a" * 50 + "@example.com", "no"),
+        ("jane@example", "yes"),
+        ("@example.com", "yes"),
+    ],
+)
+def test_pii_detection_email_matches(outputs, expected):
+    assert PIIDetection(pii_types=["email"])(outputs=outputs).value == expected
+
+
+def test_pii_detection_email_scan_is_not_quadratic():
+    # Before the pattern anchored the start of the local part, 40,000 characters took over a
+    # second and the time quadrupled with each doubling.
+    outputs = "a" * 400_000
+    start = time.perf_counter()
+    result = PIIDetection(pii_types=["email"])(outputs=outputs)
+    assert result.value == "yes"
+    assert time.perf_counter() - start < 5
 
 
 def test_pii_detection_filters_to_specific_types():
