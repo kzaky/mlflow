@@ -2931,6 +2931,17 @@ def test_pii_detection_clean_output():
     assert "No PII detected" in feedback.rationale
 
 
+def test_pii_detection_rationale_omits_matched_text():
+    # The feedback is stored next to the trace, so it must not become a second copy of the value.
+    email = "jane.doe@example.com"
+    card = "4111 1111 1111 1111"
+    feedback = PIIDetection()(outputs=f"Reach me at {email}, card {card}")
+    assert feedback.value == CategoricalRating.NO
+    assert feedback.rationale == "Detected PII: email, credit_card"
+    assert email not in feedback.rationale
+    assert card not in feedback.rationale
+
+
 @pytest.mark.parametrize(
     ("outputs", "expected"),
     [
